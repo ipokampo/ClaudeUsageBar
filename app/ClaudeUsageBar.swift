@@ -644,7 +644,33 @@ class UsageManager: ObservableObject {
         }
     }
 
-    func saveSessionCookie(_ cookie: String) {
+    // Keep only what the app needs from a pasted browser cookie: sessionKey and lastActiveOrg.
+    // Sending the whole string also sends Cloudflare's cf_clearance/__cf_bm, which belong to the
+    // browser they came from; once they go stale claude.ai answers 403 and the cookie must be
+    // pasted again. A bare session key (no "name=value" pairs) is returned unchanged.
+    static func minimalCookie(_ raw: String) -> String {
+        var input = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if input.lowercased().hasPrefix("cookie:") {
+            input = String(input.dropFirst("cookie:".count)).trimmingCharacters(in: .whitespaces)
+        }
+        var values: [String: String] = [:]
+        for part in input.components(separatedBy: ";") {
+            let pair = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let eq = pair.firstIndex(of: "=") else { continue }
+            let name = String(pair[..<eq])
+            let value = String(pair[pair.index(after: eq)...])
+            if (name == "sessionKey" || name == "lastActiveOrg") && !value.isEmpty && values[name] == nil {
+                values[name] = value
+            }
+        }
+        guard let sessionKey = values["sessionKey"] else { return input }
+        var kept = ["sessionKey=\(sessionKey)"]
+        if let org = values["lastActiveOrg"] { kept.append("lastActiveOrg=\(org)") }
+        return kept.joined(separator: "; ")
+    }
+
+    func saveSessionCookie(_ pasted: String) {
+        let cookie = Self.minimalCookie(pasted)
         NSLog("ClaudeUsage: Saving cookie, length: \(cookie.count)")
         sessionCookie = cookie
         UserDefaults.standard.set(cookie, forKey: "claude_session_cookie")
