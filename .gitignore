@@ -69,4 +69,4 @@ NOTIFICATIONS.md
 internal-docs/
 
 # Local builds
-app/build-local/
+app/build-local.noindex/
