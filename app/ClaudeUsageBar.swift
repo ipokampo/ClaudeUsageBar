@@ -742,6 +742,7 @@ class UsageManager: ObservableObject {
         NSLog("📡 Fetching bootstrap to get org ID...")
 
         URLSession.shared.dataTask(with: request) { data, response, error in
+            if let http = response as? HTTPURLResponse { UsageManager.logHTTPFailure("bootstrap", http, data) }
             guard let data = data,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let account = json["account"] as? [String: Any],
@@ -908,6 +909,24 @@ class UsageManager: ObservableObject {
         }.resume()
     }
 
+    // Diagnostic: append one line per non-200 response to ~/Library/Logs/ClaudeUsageBar-http.log.
+    // Writes no cookies; body text only for short JSON API errors; plus status, headers that identify Cloudflare, and body kind.
+    static func logHTTPFailure(_ tag: String, _ http: HTTPURLResponse, _ data: Data?) {
+        guard http.statusCode != 200 else { return }
+        let body = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        let kind: String
+        if body.contains("Just a moment") || body.contains("challenge-platform") { kind = "cloudflare-challenge" }
+        else if body.hasPrefix("{") { kind = "json" }
+        else if body.isEmpty { kind = "empty" } else { kind = "other-html/text" }
+        let h = http.allHeaderFields
+        func hv(_ k: String) -> String { (h[k] as? String) ?? (h[k.lowercased()] as? String) ?? "-" }
+        let bundle = Bundle.main.bundleIdentifier ?? "?"
+        let line = "\(ISO8601DateFormatter().string(from: Date())) \(bundle) \(tag) status=\(http.statusCode) body=\(kind) len=\(body.count) cf-mitigated=\(hv("cf-mitigated")) cf-ray=\(hv("cf-ray")) server=\(hv("server")) ct=\(hv("Content-Type"))\(kind == "json" ? " msg=" + String(body.prefix(300)).replacingOccurrences(of: "\n", with: " ") : "")\n"
+        let path = NSHomeDirectory() + "/Library/Logs/ClaudeUsageBar-http.log"
+        if let fh = FileHandle(forWritingAtPath: path) { fh.seekToEndOfFile(); fh.write(Data(line.utf8)); try? fh.close() }
+        else { try? line.write(toFile: path, atomically: true, encoding: .utf8) }
+    }
+
     func fetchUsageWithOrgId(_ orgId: String) {
         let urlString = "https://claude.ai/api/organizations/\(orgId)/usage"
 
@@ -951,6 +970,7 @@ class UsageManager: ObservableObject {
                 }
 
                 NSLog("📡 Status: \(httpResponse.statusCode)")
+                UsageManager.logHTTPFailure("usage", httpResponse, data)
 
                 if let data = data, let responseString = String(data: data, encoding: .utf8) {
                     NSLog("📦 Response: \(responseString)")
