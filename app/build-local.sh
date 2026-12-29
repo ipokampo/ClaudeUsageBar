@@ -6,7 +6,7 @@
 # Mantener la versión igual a la del upstream en el que se basa (VERSION/BUILD).
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="1.3.6"; BUILD="11"
+VERSION="1.3.7"; BUILD="12"
 
 rm -rf build-local.noindex && mkdir -p build-local.noindex
 swiftc -parse-as-library -O -o build-local.noindex/bin_arm64  ClaudeUsageBar.swift -framework SwiftUI -framework AppKit -framework WebKit -target arm64-apple-macos12.0
